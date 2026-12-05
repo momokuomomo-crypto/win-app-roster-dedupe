@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>名簿の重複チェック・表記ゆれ統一</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root { color-scheme: light; }
+  body { font-family: "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif; margin: 0; background: #f4f6f8; color: #1c2733; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 8px 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .sub { color: #5a6b7a; font-size: 14px; margin: 0 0 20px; }
+  #drop { border: 2px dashed #9db4c6; border-radius: 12px; background: #fff; padding: 36px 16px; text-align: center; cursor: pointer; }
+  #drop.over { border-color: #1f7ae0; background: #eaf3fd; }
+  #drop p { margin: 4px 0; }
+  .hint { color: #5a6b7a; font-size: 13px; }
+  section.card { background: #fff; border-radius: 12px; padding: 16px; margin-top: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .badge { background: #eaf3fd; color: #14579e; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; }
+  .badge.warn { background: #fff0e0; color: #8a4d00; }
+  .message { border-radius: 10px; padding: 12px 14px; margin-top: 16px; font-size: 14px; white-space: pre-line; }
+  .message.error { background: #fdecec; color: #8a1f1f; border: 1px solid #f3b8b8; }
+  .message.warning { background: #fff6dd; color: #6b5200; border: 1px solid #ecd28a; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
+  th, td { border: 1px solid #dde5ec; padding: 5px 8px; text-align: left; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  th { background: #f0f4f8; }
+  tr.dup td { background: #fff8ee; }
+  button { font: inherit; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }
+  button.primary { background: #1f7ae0; color: #fff; font-weight: 600; }
+  button.ghost { background: #eef2f6; color: #1c2733; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  label.opt { font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  select { font: inherit; padding: 6px 8px; border: 1px solid #c7d3de; border-radius: 8px; background: #fff; }
+  .hidden { display: none; }
+  .scroll { overflow-x: auto; }
+  footer { color: #5a6b7a; font-size: 12px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>名簿の重複チェック・表記ゆれ統一</h1>
+  <p class="sub">名簿CSVの重複行を見つけて、氏名・電話番号・メールアドレスなどの表記ゆれを統一したCSVを別ファイルで保存します。ファイル内容は外部送信せず、このPCの中だけで処理します。</p>
+
+  <div id="drop" role="button" tabindex="0" aria-label="名簿CSVファイルを選ぶ">
+    <p><strong>名簿CSVファイルをここにドラッグ＆ドロップ</strong></p>
+    <p class="hint">またはクリックしてファイルを選ぶ（.csv / .tsv、50MBまで。1行目が見出し行のファイルが対象です）</p>
+    <input type="file" id="file" accept=".csv,.tsv,.txt" class="hidden">
+  </div>
+
+  <div id="message" class="message hidden" role="alert"></div>
+
+  <section class="card hidden" id="result">
+    <div class="row">
+      <span id="filename"></span>
+      <span class="badge" id="detected"></span>
+      <span class="hint" id="meta"></span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label class="opt" for="encoding">文字コード
+        <select id="encoding">
+          <option value="shift_jis">Shift_JIS</option>
+          <option value="utf-8">UTF-8</option>
+        </select>
+      </label>
+      <span class="hint">文字化けしている場合は、ここで選び直すと読み直します。</span>
+    </div>
+
+    <h2 style="margin-top:20px">重複判定のキー列</h2>
+    <p class="hint">選んだ列の値がすべて一致する行を「重複」と判定します。表記ゆれ（全角・半角、空白、ハイフンの違い）は同一として比べます。</p>
+    <div class="row" id="keyColumns"></div>
+
+    <div class="row" style="margin-top:14px">
+      <span class="badge" id="dupSummary">重複なし</span>
+      <span class="hint" id="dupNote"></span>
+    </div>
+    <div class="scroll"><table id="dupTable"></table></div>
+
+    <h2 style="margin-top:20px">保存</h2>
+    <div class="row">
+      <label class="opt"><input type="checkbox" id="unify" checked> 表記ゆれを統一する（全角・半角、空白、電話のハイフン、メール小文字など）</label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <label class="opt"><input type="checkbox" id="removeDup"> 重複行を1件にまとめる（キー列で判定し、最初の1件だけ残す）</label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="primary" id="download">整えたCSVを保存</button>
+      <span class="hint">BOM付きUTF-8で保存します。元のファイルは変更されません。</span>
+    </div>
+
+    <h2 style="margin-top:20px">プレビュー（先頭行）</h2>
+    <div class="scroll"><table id="preview"></table></div>
+    <p class="hint" id="previewNote"></p>
+  </section>
+
+  <footer>元のファイルは変更されません。結果は別ファイルとして保存されます。</footer>
+</main>
+<script src="core.js"></script>
+<script>
+(function () {
+  var core = window.RosterDedupeCore;
+  var drop = document.getElementById('drop');
+  var fileInput = document.getElementById('file');
+  var message = document.getElementById('message');
+  var encodingSelect = document.getElementById('encoding');
+  var downloadButton = document.getElementById('download');
+  var state = { name: '', bytes: null, headers: [], kinds: [], rows: [], delimiter: ',' };
+
+  drop.addEventListener('click', function () { fileInput.click(); });
+  drop.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+  ['dragover', 'dragenter'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); });
+  });
+  drop.addEventListener('drop', function (e) {
+    var files = e.dataTransfer.files;
+    if (!files || files.length === 0) { showError('ファイルを受け取れませんでした。もう一度ドラッグ＆ドロップしてください。'); return; }
+    if (files.length > 1) showWarning('複数のファイルがドロップされました。最初の1件だけを処理します。');
+    else clearMessage();
+    handle(files[0]);
+  });
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files[0]) { clearMessage(); handle(fileInput.files[0]); }
+    fileInput.value = '';
+  });
+  encodingSelect.addEventListener('change', function () {
+    if (state.bytes) render(encodingSelect.value);
+  });
+
+  function showError(text) { message.className = 'message error'; message.textContent = text; }
+  function showWarning(text) { message.className = 'message warning'; message.textContent = text; }
+  function clearMessage() { message.className = 'message hidden'; message.textContent = ''; }
+  function resetResult() {
+    state = { name: '', bytes: null, headers: [], kinds: [], rows: [], delimiter: ',' };
+    document.getElementById('result').classList.add('hidden');
+    downloadButton.disabled = true;
+  }
+
+  function handle(file) {
+    resetResult();
+    if (file.size === 0) { showError('空のファイルです。内容のあるCSVファイルを選んでください。'); return; }
+    if (file.size > core.MAX_FILE_BYTES) { showError('ファイルが大きすぎます（上限50MB）。ファイルを分割してから読み込んでください。'); return; }
+    file.arrayBuffer().then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      if (bytes.length === 0 || core.isBomOnly(bytes)) { showError('ファイルに本文がありません（空、またはBOMのみです）。'); return; }
+      if (core.isProbablyBinary(bytes)) { showError('テキストファイルではない可能性があります。CSV / TSVファイルを選んでください。'); return; }
+      state.name = file.name;
+      state.bytes = bytes;
+      var detected = core.detectEncoding(bytes);
+      encodingSelect.value = detected.encoding;
+      render(detected.encoding);
+      document.getElementById('result').classList.remove('hidden');
+      document.getElementById('filename').textContent = file.name;
+      document.getElementById('detected').textContent =
+        '判定: ' + (detected.encoding === 'utf-8' ? 'UTF-8' : 'Shift_JIS') + (detected.bom ? '（BOMあり）' : '');
+    }).catch(function () {
+      resetResult();
+      showError('ファイルを読み込めませんでした。もう一度選んでください。');
+    });
+  }
+
+  function selectedKeys() {
+    var checks = document.querySelectorAll('#keyColumns input[type=checkbox]');
+    var keys = [];
+    checks.forEach(function (c) { if (c.checked) keys.push(Number(c.value)); });
+    return keys;
+  }
+
+  function render(encoding) {
+    var text = core.decode(state.bytes, encoding);
+    state.delimiter = core.detectDelimiter(text);
+    var all = core.parseCsv(text, state.delimiter);
+    if (all.length < 2) {
+      showError('見出し行とデータ行が必要です。1行目が見出し、2行目以降が名簿データのCSVを選んでください。');
+      resetResult();
+      return;
+    }
+    state.headers = all[0];
+    state.rows = all.slice(1);
+    state.kinds = state.headers.map(function (h) { return core.classifyHeader(h); });
+    document.getElementById('meta').textContent =
+      'データ ' + state.rows.length.toLocaleString() + '件 / ' + state.headers.length + '列 / 区切り: ' +
+      (state.delimiter === '\t' ? 'タブ' : state.delimiter === ';' ? 'セミコロン' : 'カンマ');
+
+    var suggested = core.suggestKeyColumns(state.headers);
+    var box = document.getElementById('keyColumns');
+    box.innerHTML = '';
+    state.headers.forEach(function (h, i) {
+      var label = document.createElement('label');
+      label.className = 'opt';
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = String(i);
+      cb.checked = suggested.indexOf(i) >= 0;
+      cb.addEventListener('change', refreshDuplicates);
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(h));
+      box.appendChild(label);
+    });
+    refreshDuplicates();
+    renderPreview();
+    downloadButton.disabled = false;
+  }
+
+  function refreshDuplicates() {
+    var keys = selectedKeys();
+    var table = document.getElementById('dupTable');
+    table.innerHTML = '';
+    var summary = document.getElementById('dupSummary');
+    var note = document.getElementById('dupNote');
+    if (keys.length === 0) {
+      summary.textContent = 'キー列が未選択です';
+      summary.className = 'badge warn';
+      note.textContent = '重複判定にはキー列を1つ以上選んでください。';
+      return;
+    }
+    var result = core.findDuplicates(state.rows, keys, state.kinds);
+    if (result.groupCount === 0) {
+      summary.textContent = '重複なし';
+      summary.className = 'badge';
+    } else {
+      summary.textContent = '重複 ' + result.groupCount + 'グループ / ' + result.duplicateRowCount + '件（余分 ' + result.extraRowCount + '件）';
+      summary.className = 'badge warn';
+    }
+    note.textContent = result.skippedKeyRows > 0
+      ? 'キー列が空の行 ' + result.skippedKeyRows + '件は判定から外しています。'
+      : '';
+    // 重複グループの一覧（各グループ先頭＋件数）
+    var head = document.createElement('tr');
+    ['行番号'].concat(keys.map(function (k) { return state.headers[k]; })).concat(['件数']).forEach(function (t) {
+      var th = document.createElement('th'); th.textContent = t; head.appendChild(th);
+    });
+    table.appendChild(head);
+    result.groups.slice(0, core.PREVIEW_MAX_ROWS).forEach(function (g) {
+      var first = state.rows[g.rows[0].index];
+      var tr = document.createElement('tr');
+      tr.className = 'dup';
+      var cells = [g.rows.map(function (r) { return r.rowNumber; }).join(', ')]
+        .concat(keys.map(function (k) { return first[k] || ''; }))
+        .concat([String(g.rows.length)]);
+      cells.forEach(function (c) {
+        var td = document.createElement('td'); td.textContent = c; tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+  }
+
+  function renderPreview() {
+    var rows = core.previewRows([state.headers].concat(state.rows), 11);
+    var table = document.getElementById('preview');
+    table.innerHTML = '';
+    rows.forEach(function (r, ri) {
+      var tr = document.createElement('tr');
+      r.forEach(function (c) {
+        var cell = document.createElement(ri === 0 ? 'th' : 'td');
+        cell.textContent = c;
+        tr.appendChild(cell);
+      });
+      table.appendChild(tr);
+    });
+    document.getElementById('previewNote').textContent = '先頭' + Math.max(0, rows.length - 1) + '件のプレビューです。';
+  }
+
+  downloadButton.addEventListener('click', function () {
+    if (!state.rows.length) return;
+    var keys = selectedKeys();
+    var removeDup = document.getElementById('removeDup').checked;
+    if (removeDup && keys.length === 0) { showWarning('重複行をまとめるには、キー列を1つ以上選んでください。'); return; }
+    clearMessage();
+    var out = core.buildOutput(state.headers, state.rows, state.kinds, {
+      unify: document.getElementById('unify').checked,
+      removeDuplicates: removeDup,
+      keyColumns: keys
+    });
+    var text = core.serializeCsv(out.rows, ',');
+    var bytes = core.encodeUtf8(text, true);
+    var name = state.name.replace(/(\.[^.]+)?$/, '_整理済み.csv');
+    if (window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.fs) {
+      window.__TAURI__.dialog.save({ defaultPath: name }).then(function (path) {
+        if (!path) return;
+        return window.__TAURI__.fs.writeFile(path, bytes);
+      }).catch(function () { showWarning('保存できませんでした。保存先を確認してください。'); });
+      return;
+    }
+    var blob = new Blob([bytes], { type: 'text/csv' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  });
+
+  downloadButton.disabled = true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
+</script>
+</body>
+</html>
