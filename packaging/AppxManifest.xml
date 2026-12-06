@@ -2,10 +2,7 @@
 <!--
   Microsoft Store 提出用 MSIX の雛形（win-app-csv-encoding-fix と同じ方式）。
 
-  【仮置き・差し替え必須】Identity の Name と Publisher はプレースホルダ。
-  Partner Center で製品を作成したあと、「製品ID」ページの値
-  （Package/Identity/Name と Package/Identity/Publisher）に差し替えること。
-  差し替えずに提出すると認定で落ちる。
+  Partner Center の製品IDページの値に差し替え済み（2026-12-06）。
 
   パッケージ化: powershell -ExecutionPolicy Bypass -File packaging\pack-msix.ps1
   ストア提出用は署名しない（ストアが署名する）。ローカル検証は -SelfSign を付ける。
@@ -17,8 +14,8 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities">
 
   <Identity
-    Name="PLACEHOLDER.PackageName"
-    Publisher="CN=PLACEHOLDER-PUBLISHER"
+    Name="mokuo.490662A0B1B3E"
+    Publisher="CN=324284C2-30A1-4B26-92B6-C3C87E0E1096"
     Version="0.1.0.0"
     ProcessorArchitecture="x64" />
 
